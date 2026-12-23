@@ -1,0 +1,266 @@
+package autoroute
+
+import (
+	"math"
+	"sort"
+)
+
+// A zone's outline is only where copper may go. What KiCad pours is what is left
+// once everything of another net has had its clearance, strips thinner than the
+// zone allows are gone, and islands touching nothing are dropped. A connection
+// that counts on the plane has to count on that.
+
+// zonesOn lists a layer's pours, lowest priority first.
+func zonesOn(b *Board, l int) (zs []*Zone) {
+	for i := range b.Zones {
+		if b.Zones[i].Layers>>l&1 == 1 {
+			zs = append(zs, &b.Zones[i])
+		}
+	}
+	sort.SliceStable(zs, func(i, j int) bool { return zs[i].Priority < zs[j].Priority })
+	return
+}
+
+func classClear(b *Board, net int) float64 {
+	if net < 0 {
+		return b.Rules.MinClear
+	}
+	return math.Max(b.Classes[b.Nets[net].Class].Clear, b.Rules.MinClear)
+}
+
+// outlineMap marks each cell with net+1 of the zone it is well inside of: far
+// enough in for the thinnest legal strip to be centred there.
+func (g *grid) outlineMap(b *Board, l int) []int32 {
+	cov := make([]int32, g.cells)
+	for _, z := range zonesOn(b, l) {
+		s := Shape{Pts: z.Poly}
+		own, half := int32(z.Net+1), z.MinWidth/2
+		g.over(s.bounds(), z.Clear+half+0.5, func(c int, p Pt) {
+			in := insidePoly(p, z.Poly)
+			for _, h := range z.Holes {
+				in = in && !insidePoly(p, h)
+			}
+			if !in && cov[c] == 0 {
+				return
+			}
+			d := math.Inf(1) // to the nearest edge, outer or cut-out
+			for _, poly := range append([][]Pt{z.Poly}, z.Holes...) {
+				for i, j := 0, len(poly)-1; i < len(poly); j, i = i, i+1 {
+					d = math.Min(d, segDist(p, poly[i], poly[j]))
+				}
+			}
+			switch {
+			case in && d >= half:
+				cov[c] = own
+			case cov[c] == 0 || cov[c] == own:
+			case in:
+				cov[c] = 0
+			case d < half+math.Max(z.Clear, math.Max(classClear(b, z.Net), classClear(b, int(cov[c]-1)))):
+				cov[c] = 0
+			}
+		})
+	}
+	for i := range b.Keepouts {
+		if k := &b.Keepouts[i]; k.Pour && k.Layers>>l&1 == 1 {
+			g.carve(b, l, cov, &Shape{Pts: k.Poly}, -1, 0, true)
+		}
+	}
+	for c, o := range g.outside(b) {
+		if o {
+			cov[c] = 0
+		}
+	}
+	for _, e := range b.Edge {
+		g.carve(b, l, cov, &Shape{Pts: []Pt{e.A, e.B}}, -1, b.Rules.EdgeClear, true)
+	}
+	for i := range b.Holes {
+		h := &b.Holes[i]
+		g.carve(b, l, cov, &h.Shape, h.Net, math.Max(b.Rules.HoleClear, h.Clear), true)
+	}
+	for i := range b.Copper {
+		c := &b.Copper[i]
+		if c.Layers>>l&1 == 0 {
+			continue
+		}
+		net := c.Net
+		if net >= 0 && c.Item >= 0 && b.Items[c.Item].Pad && !joins(b, zonesOn(b, l), &b.Items[c.Item]) {
+			net = -1 // the pour goes round this pad although it is the same net
+		}
+		g.carve(b, l, cov, &c.Shape, net, math.Max(c.Clear, classClear(b, c.Net)), false)
+	}
+	return cov
+}
+
+func joins(b *Board, zs []*Zone, it *Item) bool {
+	how := it.Join
+	if how == JoinAsZone {
+		how = JoinAll
+		for _, z := range zs {
+			if z.Net == it.Net && z.Pads != JoinAsZone {
+				how = z.Pads
+			}
+		}
+	}
+	return how == JoinAll || how == JoinHoles && it.Drilled
+}
+
+// carve clears the pour of other nets around a shape. exact skips the zones' own
+// clearance, which does not apply to edges and holes.
+func (g *grid) carve(b *Board, l int, cov []int32, s *Shape, net int, clr float64, exact bool) {
+	var need map[int32]float64
+	reach := 0.0
+	for i := range b.Zones {
+		z := &b.Zones[i]
+		if z.Layers>>l&1 == 0 || z.Net == net {
+			continue
+		}
+		d := clr
+		if !exact {
+			d = math.Max(d, math.Max(z.Clear, classClear(b, z.Net)))
+		}
+		if need == nil {
+			need = map[int32]float64{}
+		}
+		k := int32(z.Net + 1)
+		need[k] = math.Max(need[k], d+z.MinWidth/2)
+		reach = math.Max(reach, need[k])
+	}
+	if need == nil {
+		return
+	}
+	g.over(s.bounds(), reach, func(c int, p Pt) {
+		if v := cov[c]; v != 0 && v != int32(net+1) && s.dist(p) < need[v]-eps {
+			cov[c] = 0
+		}
+	})
+}
+
+// settle turns outline maps, already carved for all copper, into the pour that
+// counts: for each net the largest body of copper, over all its plane layers as
+// tied together by the given shapes. Cells of anything smaller are cleared.
+func (g *grid) settle(maps [][]int32, ties []Copper) {
+	var root []int32 // body number -> representative; 0 unused
+	root = append(root, 0)
+	size := []int{0}
+	owner := []int32{0}
+	var find func(int32) int32
+	find = func(i int32) int32 {
+		for root[i] != i {
+			root[i] = root[root[i]]
+			i = root[i]
+		}
+		return i
+	}
+	label := make([][]int32, len(maps))
+	for l, m := range maps {
+		if m == nil {
+			continue
+		}
+		lab := make([]int32, len(m))
+		label[l] = lab
+		var stack []int
+		for c, v := range m {
+			if v == 0 || lab[c] != 0 {
+				continue
+			}
+			id := int32(len(root))
+			root, size, owner = append(root, id), append(size, 0), append(owner, v)
+			lab[c] = id
+			stack = append(stack[:0], c)
+			for len(stack) > 0 {
+				x := stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				size[id]++
+				for _, y := range [4]int{x - 1, x + 1, x - g.cols, x + g.cols} {
+					if y >= 0 && y < len(m) && m[y] == v && lab[y] == 0 {
+						lab[y] = id
+						stack = append(stack, y)
+					}
+				}
+			}
+		}
+	}
+	first := map[int]int32{} // per item: pieces of one pad are one tie
+	for i := range ties {
+		t := &ties[i]
+		own, body := int32(t.Net+1), int32(0)
+		if t.Item >= 0 {
+			body = first[t.Item]
+		}
+		for l, lab := range label {
+			if lab == nil || t.Layers>>l&1 == 0 {
+				continue
+			}
+			g.over(t.Shape.bounds(), 0, func(c int, p Pt) {
+				if maps[l][c] != own || lab[c] == 0 || t.Shape.dist(p) > 0 {
+					return
+				}
+				if body == 0 {
+					body = lab[c]
+				} else if a, b := find(body), find(lab[c]); a != b {
+					root[a] = b
+				}
+			})
+		}
+		if t.Item >= 0 && body != 0 {
+			first[t.Item] = body
+		}
+	}
+	total := make([]int, len(root))
+	for i := 1; i < len(root); i++ {
+		total[find(int32(i))] += size[i]
+	}
+	best := map[int32]int32{}
+	for i := 1; i < len(root); i++ {
+		if r := find(int32(i)); int(r) == i {
+			if b, ok := best[owner[i]]; !ok || total[i] > total[b] {
+				best[owner[i]] = r
+			}
+		}
+	}
+	for l, lab := range label {
+		for c, id := range lab {
+			if id != 0 && find(id) != best[owner[id]] {
+				maps[l][c] = 0
+			}
+		}
+	}
+}
+
+// laid is the result so far as copper, to judge pours with.
+func laid(tracks []Track, vias []Via, layers int) (out []Copper) {
+	for _, t := range tracks {
+		out = append(out, Copper{Shape: Shape{Pts: []Pt{t.A, t.B}, R: t.Width / 2}, Layers: 1 << t.Layer, Net: t.Net, Item: -1})
+	}
+	for _, v := range vias {
+		out = append(out, Copper{Shape: Shape{Pts: []Pt{v.At}, R: v.Dia / 2}, Layers: 1<<layers - 1, Net: v.Net, Item: -1})
+	}
+	return
+}
+
+// poured is the pour on the plane layers with all of the given copper in place.
+func (g *grid) poured(b *Board, outlines [][]int32, extra []Copper, vias []Via) [][]int32 {
+	maps := make([][]int32, len(outlines))
+	for l, o := range outlines {
+		if o == nil {
+			continue
+		}
+		maps[l] = append([]int32(nil), o...)
+		for i := range extra {
+			if c := &extra[i]; c.Layers>>l&1 == 1 {
+				g.carve(b, l, maps[l], &c.Shape, c.Net, classClear(b, c.Net), false)
+			}
+		}
+		for _, v := range vias {
+			g.carve(b, l, maps[l], &Shape{Pts: []Pt{v.At}, R: v.Drill / 2}, v.Net, b.Rules.HoleClear, true)
+		}
+	}
+	ties := append([]Copper(nil), extra...)
+	for _, c := range b.Copper {
+		if c.Net >= 0 {
+			ties = append(ties, c)
+		}
+	}
+	g.settle(maps, ties)
+	return maps
+}

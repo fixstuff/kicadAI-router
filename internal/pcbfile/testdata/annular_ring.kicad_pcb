@@ -1,0 +1,84 @@
+(kicad_pcb
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(general
+		(thickness 1.6)
+		(legacy_teardrops no)
+	)
+	(paper "A4")
+	(layers
+		(0 "F.Cu" signal)
+		(2 "B.Cu" signal)
+		(5 "F.SilkS" user "F.Silkscreen")
+		(1 "F.Mask" user)
+		(3 "B.Mask" user)
+		(13 "F.Paste" user)
+		(15 "B.Paste" user)
+		(25 "Edge.Cuts" user)
+		(31 "F.CrtYd" user "F.Courtyard")
+		(35 "F.Fab" user)
+	)
+	(setup
+		(pad_to_mask_clearance 0)
+	)
+	(net 0 "")
+	(net 1 "A")
+	(gr_rect
+		(start 0 0)
+		(end 30 20)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(fill no)
+		(layer "Edge.Cuts")
+		(uuid "ee30ee3a-296a-4c83-aadc-76c31d8d4227")
+	)
+	(footprint "t:R1"
+		(layer "F.Cu")
+		(uuid "581431b4-c89c-4abf-ac6a-a080371090a9")
+		(at 8 10)
+		(property "Reference" "R1"
+			(at 0 -3 0)
+			(layer "F.Fab")
+			(uuid "619b13e2-091e-4655-8da9-e93afde73cd3")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(pad "1" smd rect
+			(at 0 0)
+			(size 1 1)
+			(layers "F.Cu" "F.Mask" "F.Paste")
+			(net 1 "A")
+			(uuid "93f798d4-58eb-4a21-9edc-0daa6360a7ed")
+		)
+	)
+	(footprint "t:R2"
+		(layer "B.Cu")
+		(uuid "0cee7e9d-810b-4709-86a9-da32e437db22")
+		(at 22 10)
+		(property "Reference" "R2"
+			(at 0 -3 0)
+			(layer "F.Fab")
+			(uuid "2b7de1fb-71ed-4618-99f9-a4c2ce1b5e5a")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(pad "1" smd rect
+			(at 0 0)
+			(size 1 1)
+			(layers "B.Cu" "B.Mask" "B.Paste")
+			(net 1 "A")
+			(uuid "03a7ad69-dcdd-44b9-a8be-9648b59d3ca6")
+		)
+	)
+)

@@ -1,0 +1,109 @@
+(kicad_pcb
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(general
+		(thickness 1.6)
+		(legacy_teardrops no)
+	)
+	(paper "A4")
+	(layers
+		(0 "F.Cu" signal)
+		(2 "B.Cu" signal)
+		(5 "F.SilkS" user "F.Silkscreen")
+		(1 "F.Mask" user)
+		(3 "B.Mask" user)
+		(13 "F.Paste" user)
+		(15 "B.Paste" user)
+		(25 "Edge.Cuts" user)
+		(31 "F.CrtYd" user "F.Courtyard")
+		(35 "F.Fab" user)
+	)
+	(setup
+		(pad_to_mask_clearance 0)
+	)
+	(net 0 "")
+	(net 1 "X")
+	(net 2 "B")
+	(gr_rect
+		(start 0 0)
+		(end 30 20)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(fill no)
+		(layer "Edge.Cuts")
+		(uuid "ba4e877d-13a5-49ec-9fe1-b05e14c7192f")
+	)
+	(footprint "t:Q1"
+		(layer "F.Cu")
+		(uuid "5e468f40-41aa-419f-b335-9a72548c8d57")
+		(at 15 10)
+		(property "Reference" "Q1"
+			(at 0 -3 0)
+			(layer "F.Fab")
+			(uuid "594cfb69-a3bb-4932-962c-faa624e00e28")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(pad "1" smd trapezoid
+			(at 0 0)
+			(size 2 2)
+			(layers "F.Cu" "F.Mask" "F.Paste")
+			(net 1 "X")
+			(rect_delta 0 1.2)
+			(uuid "13d74d80-dd68-4803-8613-9325d67d880e")
+		)
+	)
+	(footprint "t:R1"
+		(layer "F.Cu")
+		(uuid "a3c8a422-b4d8-4211-81c4-cd72bccdeb3d")
+		(at 16.4 4)
+		(property "Reference" "R1"
+			(at 0 -3 0)
+			(layer "F.Fab")
+			(uuid "f64be135-96bf-4228-8251-4cae4755fa0b")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(pad "1" smd rect
+			(at 0 0)
+			(size 0.6 0.6)
+			(layers "F.Cu" "F.Mask" "F.Paste")
+			(net 2 "B")
+			(uuid "81943eaf-e31d-432c-bd76-214ab645fe3b")
+		)
+	)
+	(footprint "t:R2"
+		(layer "F.Cu")
+		(uuid "4c4e8593-1513-49f1-b00c-1d745445f39f")
+		(at 16.4 16)
+		(property "Reference" "R2"
+			(at 0 -3 0)
+			(layer "F.Fab")
+			(uuid "b2723c00-398f-4366-baf6-94096d073be7")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(pad "1" smd rect
+			(at 0 0)
+			(size 0.6 0.6)
+			(layers "F.Cu" "F.Mask" "F.Paste")
+			(net 2 "B")
+			(uuid "c9df1356-a184-4dd6-a9ba-09e799ac04f5")
+		)
+	)
+)

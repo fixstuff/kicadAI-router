@@ -1,0 +1,120 @@
+(kicad_pcb
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(general
+		(thickness 1.6)
+		(legacy_teardrops no)
+	)
+	(paper "A4")
+	(layers
+		(0 "F.Cu" signal)
+		(2 "B.Cu" signal)
+		(5 "F.SilkS" user "F.Silkscreen")
+		(1 "F.Mask" user)
+		(3 "B.Mask" user)
+		(13 "F.Paste" user)
+		(15 "B.Paste" user)
+		(25 "Edge.Cuts" user)
+		(31 "F.CrtYd" user "F.Courtyard")
+		(35 "F.Fab" user)
+	)
+	(setup
+		(pad_to_mask_clearance 0)
+	)
+	(net 0 "")
+	(net 1 "X")
+	(net 2 "B")
+	(gr_rect
+		(start 0 0)
+		(end 30 20)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(fill no)
+		(layer "Edge.Cuts")
+		(uuid "21e8a7be-6d44-49f6-bfd8-cb4633329da5")
+	)
+	(footprint "t:J1"
+		(layer "F.Cu")
+		(uuid "1691005f-dd1c-431d-a151-81597f3d6d68")
+		(at 15 10)
+		(property "Reference" "J1"
+			(at 0 -3 0)
+			(layer "F.Fab")
+			(uuid "4a3b9e68-8dae-40ca-9601-4777a6c8fd1a")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(pad "1" thru_hole circle
+			(at 0 0)
+			(size 1.2 1.2)
+			(drill 0.6)
+			(layers "*.Cu" "*.Mask")
+			(net 1 "X")
+			(padstack
+				(mode front_inner_back)
+				(layer "Inner"
+					(shape circle)
+					(size 1.6 1.6)
+				)
+				(layer "B.Cu"
+					(shape rect)
+					(size 3 3)
+				)
+			)
+			(uuid "ce0897e5-1312-4808-bec5-380547c5f085")
+		)
+	)
+	(footprint "t:R1"
+		(layer "B.Cu")
+		(uuid "58768248-ef11-48cb-95e8-f8d562dae6cf")
+		(at 16.0 4)
+		(property "Reference" "R1"
+			(at 0 -3 0)
+			(layer "F.Fab")
+			(uuid "8894115a-6310-4ef3-b83d-725a9482e036")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(pad "1" smd rect
+			(at 0 0)
+			(size 0.6 0.6)
+			(layers "B.Cu" "B.Mask" "B.Paste")
+			(net 2 "B")
+			(uuid "2c186833-8ed6-44be-a9e5-1d0d5ff9ee2f")
+		)
+	)
+	(footprint "t:R2"
+		(layer "B.Cu")
+		(uuid "5dc387f1-be7e-49f4-aeb1-702ba84ff0ed")
+		(at 16.0 16)
+		(property "Reference" "R2"
+			(at 0 -3 0)
+			(layer "F.Fab")
+			(uuid "4c9ea9f1-dce6-44ae-a5e4-21d71a0c761c")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(pad "1" smd rect
+			(at 0 0)
+			(size 0.6 0.6)
+			(layers "B.Cu" "B.Mask" "B.Paste")
+			(net 2 "B")
+			(uuid "279e4581-0847-4dc5-998d-f923bd2ffc69")
+		)
+	)
+)

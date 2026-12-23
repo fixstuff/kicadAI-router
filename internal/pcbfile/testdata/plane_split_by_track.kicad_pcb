@@ -1,0 +1,163 @@
+(kicad_pcb
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(general
+		(thickness 1.6)
+		(legacy_teardrops no)
+	)
+	(paper "A4")
+	(layers
+		(0 "F.Cu" signal)
+		(4 "In1.Cu" signal)
+		(6 "In2.Cu" signal)
+		(2 "B.Cu" signal)
+		(5 "F.SilkS" user "F.Silkscreen")
+		(1 "F.Mask" user)
+		(3 "B.Mask" user)
+		(13 "F.Paste" user)
+		(15 "B.Paste" user)
+		(25 "Edge.Cuts" user)
+		(31 "F.CrtYd" user "F.Courtyard")
+		(35 "F.Fab" user)
+	)
+	(setup
+		(pad_to_mask_clearance 0)
+	)
+	(net 0 "")
+	(net 1 "GND")
+	(net 2 "A")
+	(gr_rect
+		(start 0 0)
+		(end 30 20)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(fill no)
+		(layer "Edge.Cuts")
+		(uuid "341a7335-f18b-4141-8643-453d750030f2")
+	)
+	(footprint "t:C1"
+		(layer "F.Cu")
+		(uuid "a01504ff-7c3a-4c91-bbf6-e10631f0b295")
+		(at 5 10)
+		(property "Reference" "C1"
+			(at 0 -3 0)
+			(layer "F.Fab")
+			(uuid "e035bff3-b155-40a0-bcf6-d1837e190611")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(pad "1" smd rect
+			(at 0 0)
+			(size 1 1)
+			(layers "F.Cu" "F.Mask" "F.Paste")
+			(net 1 "GND")
+			(uuid "910ed6ba-2f54-4c31-a23e-dfad45e6885e")
+		)
+	)
+	(footprint "t:C2"
+		(layer "F.Cu")
+		(uuid "d38c444d-1c3d-4687-b971-6ed008a5f543")
+		(at 25 10)
+		(property "Reference" "C2"
+			(at 0 -3 0)
+			(layer "F.Fab")
+			(uuid "5d1cbeca-f28b-4bca-bc6a-8ac98c7147b2")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(pad "1" smd rect
+			(at 0 0)
+			(size 1 1)
+			(layers "F.Cu" "F.Mask" "F.Paste")
+			(net 1 "GND")
+			(uuid "f36e8550-5e60-47af-b229-7b2025594ee3")
+		)
+	)
+	(footprint "t:T1"
+		(layer "F.Cu")
+		(uuid "50e3a9a3-534f-4a79-a172-04ec5e32dcf3")
+		(at 15 1.5)
+		(property "Reference" "T1"
+			(at 0 -3 0)
+			(layer "F.Fab")
+			(uuid "0cd827f4-1ba5-4ad0-bb96-4f1e29b086f1")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(pad "1" thru_hole circle
+			(at 0 0)
+			(size 1.6 1.6)
+			(drill 0.8)
+			(layers "*.Cu" "*.Mask")
+			(net 2 "A")
+			(uuid "57d95a44-30db-4e97-a54f-7c41b1b961a1")
+		)
+	)
+	(footprint "t:T2"
+		(layer "F.Cu")
+		(uuid "fc33543a-1f36-402c-8f2f-c77148771213")
+		(at 15 18.5)
+		(property "Reference" "T2"
+			(at 0 -3 0)
+			(layer "F.Fab")
+			(uuid "ab02823e-fea8-4f97-9101-c29a53080749")
+			(effects
+				(font
+					(size 1 1)
+					(thickness 0.15)
+				)
+			)
+		)
+		(pad "1" thru_hole circle
+			(at 0 0)
+			(size 1.6 1.6)
+			(drill 0.8)
+			(layers "*.Cu" "*.Mask")
+			(net 2 "A")
+			(uuid "8e87f958-7a62-4d86-a5f2-8f78785e6bd2")
+		)
+	)
+	(segment
+		(start 15 0.8)
+		(end 15 19.2)
+		(width 1.0)
+		(layer "In1.Cu")
+		(net 2)
+		(uuid "2fd36236-7297-46dd-8314-c98ec7fe3ba1")
+	)
+	(zone
+		(net 1)
+		(net_name "GND")
+		(layer "In1.Cu")
+		(uuid "87e77124-41a6-4f15-88ca-8a4343b89d1e")
+		(hatch edge 0.5)
+		(priority 0)
+		(connect_pads
+			(clearance 0.3)
+		)
+		(min_thickness 0.25)
+		(filled_areas_thickness no)
+		(fill yes
+			(thermal_gap 0.5)
+			(thermal_bridge_width 0.5)
+		)
+		(polygon
+			(pts (xy 0.5 0.5) (xy 29.5 0.5) (xy 29.5 19.5) (xy 0.5 19.5))
+		)
+	)
+)
