@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"runtime/pprof"
 	"sort"
 	"strings"
@@ -19,6 +20,7 @@ import (
 
 	ar "github.com/fixstuff/kicadai-router/internal/autoroute"
 	"github.com/fixstuff/kicadai-router/internal/pcbfile"
+	"github.com/fixstuff/kicadai-router/internal/replay"
 )
 
 type list []string
@@ -51,6 +53,7 @@ func main() {
 	stripOnly := flag.Bool("strip", false, "only remove the -rip nets' copper")
 	asJSON := flag.Bool("json", false, "print a JSON summary")
 	quiet := flag.Bool("q", false, "no progress output")
+	replayTo := flag.String("replay", "", "save a replay of the run to this .html page, or the plain data to a .json file")
 	prof := flag.String("cpuprofile", "", "write a CPU profile")
 	flag.Var(&rip, "rip", "rip up existing copper of nets matching this pattern (repeatable, * = all)")
 	flag.Var(&planes, "plane", "layer to treat as a plane (repeatable; default: decide from the pours)")
@@ -113,11 +116,20 @@ func main() {
 	if *quiet {
 		logf = nil
 	}
+	var rec *ar.Recording
+	own := len(f.Board.Copper) // the router adds to it
+	if *replayTo != "" {
+		rec = &ar.Recording{}
+	}
 	start := time.Now()
 	res, err := ar.Route(f.Board, ar.Options{Pitch: *pitch, ViaCost: *viaCost, MaxIter: *iters,
-		Polish: *polish, WrongWay: *wrong, PlaneTracks: *ptracks, PourCost: *pourCost, MaxLength: maxLength, Limit: *limit, Heur: *heur, Cap: *pcap, HistInc: *hinc, HistRad: *hrad, Grow: *grow, Workers: *workers, Planes: planes, Nets: nets, Log: logf})
+		Polish: *polish, WrongWay: *wrong, PlaneTracks: *ptracks, PourCost: *pourCost, MaxLength: maxLength, Limit: *limit, Heur: *heur, Cap: *pcap, HistInc: *hinc, HistRad: *hrad, Grow: *grow, Workers: *workers, Planes: planes, Nets: nets, Log: logf, Record: rec})
 	check(err)
 	secs := time.Since(start).Seconds()
+	if rec != nil {
+		title := strings.TrimSuffix(filepath.Base(flag.Arg(0)), ".kicad_pcb")
+		check(replay.Build(title, f.Board, f.Board.Copper[:own], rec, res).Write(*replayTo))
+	}
 	for i, w := range res.Faults {
 		if i == 20 {
 			fmt.Fprintf(os.Stderr, "... and %d more\n", len(res.Faults)-i)

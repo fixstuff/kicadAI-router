@@ -31,6 +31,7 @@ type Options struct {
 	Workers     int           // nets routed at once (one per CPU)
 	Nets        []bool        // which nets to route; nil = all
 	Log         func(format string, a ...any)
+	Record      *Recording // if set, filled with every trace laid and ripped up
 }
 
 type NetResult struct {
@@ -102,6 +103,8 @@ type engine struct {
 	stop time.Time
 	pre  []escape // off-grid ways out of pads, laid before routing starts
 
+	rec *recorder
+
 	discMu sync.RWMutex
 	discs  map[int64]*[5][]int32 // radius (nm) -> node offsets: 4 step directions, point
 }
@@ -161,6 +164,9 @@ func Route(b *Board, o Options) (*Result, error) {
 	if o.Limit > 0 {
 		e.stop = start.Add(o.Limit)
 	}
+	if o.Record != nil {
+		e.rec = &recorder{to: o.Record, ids: map[*path]int{}, live: map[int][]*path{}}
+	}
 	e.escapes()
 	e.hist = make([]float32, e.g.nodes)
 	if o.Workers <= 0 {
@@ -198,14 +204,17 @@ func Route(b *Board, o Options) (*Result, error) {
 				}(), len(n.terms))
 		}
 	}
+	e.stage("making it legal")
 	e.legalise()
 	o.Log("legal")
 	e.spare()
 	for i := 0; i < o.Polish && !e.late(0); i++ {
+		e.stage("polishing")
 		e.polish()
 	}
 	o.Log("polished, %d nodes searched", e.expanded())
 	e.spare() // polishing may have slipped a track past a neck
+	e.stage("finishing")
 	e.shorten()
 	e.spare() // and so may shortening
 	e.mend()
@@ -652,6 +661,7 @@ func (e *engine) makeStamps(s *searcher, net int, p *path) {
 }
 
 func (e *engine) lay(n *netState) {
+	e.note(n)
 	for _, p := range n.paths {
 		for _, s := range p.stamps {
 			for _, i := range s.at {
@@ -1222,6 +1232,7 @@ func (e *engine) negotiate(from, to int, evict map[*path]bool) int {
 		// last few have to take turns, or two of them can dodge the same way
 		// for ever.
 		busy, size := last > 24, 24
+		e.stage(fmt.Sprintf("round %d", it))
 		if busy && it > 1 {
 			size = 8
 		}
@@ -1255,10 +1266,12 @@ func (e *engine) negotiate(from, to int, evict map[*path]bool) int {
 			bad := map[*path]bool{}
 			for _, p := range n.paths {
 				if e.conflicts(n.id, p, float32(e.o.HistInc)) > 0 || evict[p] {
+					e.fights(n.id, p)
 					bad[p] = true
 				}
 			}
 			drop(n, bad)
+			e.note(n)
 		}, size, busy)
 		for _, n := range e.nets {
 			missing += n.missed

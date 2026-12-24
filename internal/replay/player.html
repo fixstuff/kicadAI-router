@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Routing replay</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#0b0f14;color:#d7dee6;font:14px/1.4 system-ui,sans-serif;overflow:hidden}
+body{display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;gap:4px 22px;align-items:baseline;padding:10px 14px}
+h1{font-size:16px;margin:0;font-weight:600}#stage{color:#ffd166;min-width:9em}header b{font-variant-numeric:tabular-nums}
+#view{flex:1;min-height:0;position:relative}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+footer{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 14px}
+button,select{font:inherit;color:inherit;background:#1b2530;border:1px solid #33424f;border-radius:6px;padding:5px 12px;cursor:pointer}
+button:hover{background:#263442}button[aria-pressed=false]{opacity:.45}
+#barwrap{flex:1 1 100%;position:relative;height:26px}#bar{width:100%;margin:0;position:absolute;top:8px}
+#marks{position:absolute;left:8px;right:8px;top:0;height:7px}#marks i{position:absolute;width:1px;height:7px;background:#ffd166}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+</style></head><body>
+<header><h1 id="title"></h1><span id="stage"></span><span>Traces down <b id="down"></b></span><span>Ripped up so far <b id="ripped"></b></span><span id="end"></span></header>
+<div id="view"><canvas id="c"></canvas></div>
+<footer><div id="barwrap"><div id="marks"></div><input id="bar" type="range" min="0" value="0" aria-label="Position"></div>
+<button id="play">Pause</button><button id="step">Step</button>
+<label>Speed <select id="speed"><option value=".1">0.1x</option><option value=".25">0.25x</option><option value=".5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option><option value="16">16x</option></select></label>
+<button id="heat" aria-pressed="false">Trouble spots</button><button id="fit">Fit</button><span id="layers"></span></footer>
+<script>
+const D = /*DATA*/null;
+const $ = i => document.getElementById(i), cv = $("c"), g = cv.getContext("2d");
+const COL = ["#e8484a","#3f8efc","#35c46a","#f2b134","#b06df0","#23c4c4","#f07ab0","#a8c23a"];
+const E = D.events, N = E.length, on = D.layers.map(() => true), live = new Set(), glow = [], fights = [];
+let at = 0, ripped = 0, stage = "", playing = true, heat = false, speed = 1, due = 0, last = 0, growing = null, dirty = true, hot = null;
+const used = D.layers.map((_, l) => D.traces.some(t => { for (let i = 0; i < t.p.length; i += 3) if (i && t.p[i] === l && t.p[i - 3] === l) return true; return false }));
+let k = 0; const col = D.layers.map((_, l) => used[l] ? COL[k++ % COL.length] : "#666");
+const xs = D.edge.flatMap(e => [e[0], e[2]]), ys = D.edge.flatMap(e => [e[1], e[3]]);
+const lim = xs.reduce((b, x, i) => [Math.min(b[0], x), Math.min(b[1], ys[i]), Math.max(b[2], x), Math.max(b[3], ys[i])], [1e9, 1e9, -1e9, -1e9]);
+let W, H, s = 1, ox = 0, oy = 0;
+// 1x plays the whole run in about a minute and a half, but never slower than two steps a second.
+const moves = E.filter(e => e[0] < 2).length, rate = Math.max(2, moves / 90), slow = () => rate * speed < 40;
+
+function fit() { s = Math.min(W / (lim[2] - lim[0]), H / (lim[3] - lim[1])) * .94; ox = W / 2 - s * (lim[0] + lim[2]) / 2; oy = H / 2 - s * (lim[1] + lim[3]) / 2; dirty = true }
+function size() { const r = $("view").getBoundingClientRect(), d = devicePixelRatio || 1, first = !W; cv.width = r.width * d; cv.height = r.height * d; const w = W; W = r.width; H = r.height; if (first || w !== W) fit(); dirty = true }
+
+function apply(e, now) {
+  const t = e[1];
+  if (e[0] === 0) { live.add(t); if (now) growing = { t, from: now, for: slow() ? Math.min(600, 700 / (rate * speed)) : 0 } }
+  else if (e[0] === 1) { live.delete(t); ripped++; if (now) glow.push([t, now]) }
+  else if (e[0] === 2) { fights.push([e[2], e[3]]); hot = null }
+  else stage = D.stages[t];
+}
+function seek(to) {
+  if (to < at) { at = 0; live.clear(); ripped = 0; stage = ""; fights.length = 0; hot = null }
+  while (at < to) apply(E[at++], 0);
+  glow.length = 0; growing = null; dirty = true;
+}
+function line(t, color, extra, share) {
+  const p = D.traces[t].p, w = D.traces[t].w; let left = Infinity;
+  if (share < 1) { left = 0; for (let i = 3; i < p.length; i += 3) left += Math.hypot(p[i + 1] - p[i - 2], p[i + 2] - p[i - 1]); left *= share }
+  g.lineWidth = Math.max(w, 1 / s) + extra;
+  for (let i = 3; i < p.length && left > 0; i += 3) {
+    const l = p[i], x0 = p[i - 2], y0 = p[i - 1];
+    let x = p[i + 1], y = p[i + 2];
+    if (l !== p[i - 3]) { if (on[l] || on[p[i - 3]]) { g.fillStyle = color || "#e6e6e6"; g.beginPath(); g.arc(x0, y0, Math.max(w * 1.1, 2 / s), 0, 7); g.fill() } continue }
+    const n = Math.hypot(x - x0, y - y0); if (n > left) { x = x0 + (x - x0) * left / n; y = y0 + (y - y0) * left / n } left -= n;
+    if (!on[l]) continue;
+    g.strokeStyle = color || col[l]; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x, y); g.stroke();
+  }
+}
+function heatmap() {
+  if (hot) return hot;
+  const m = new Map(); let top = 1;
+  for (const [x, y] of fights) { const k = Math.floor(x) + "," + Math.floor(y), v = (m.get(k) || 0) + 1; m.set(k, v); top = Math.max(top, v) }
+  return hot = { m, top };
+}
+function draw(now) {
+  const d = devicePixelRatio || 1;
+  g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = "#0b0f14"; g.fillRect(0, 0, W, H);
+  g.setTransform(s * d, 0, 0, s * d, ox * d, oy * d); g.lineCap = g.lineJoin = "round";
+  for (const c of D.copper) {
+    if (!on.some((v, l) => v && c.l >>> l & 1)) continue;
+    g.fillStyle = g.strokeStyle = "#4a5661"; g.lineWidth = 2 * c.r; g.beginPath();
+    if (c.p.length === 2) { g.arc(c.p[0], c.p[1], c.r, 0, 7); g.fill(); continue }
+    g.moveTo(c.p[0], c.p[1]); for (let i = 2; i < c.p.length; i += 2) g.lineTo(c.p[i], c.p[i + 1]);
+    if (c.p.length > 4) { g.closePath(); g.fill() } if (c.r) g.stroke();
+  }
+  g.globalAlpha = .85;
+  for (const t of live) if (!growing || growing.t !== t) line(t, "", 0, 1);
+  g.globalAlpha = 1;
+  if (growing) { const share = growing.for ? (now - growing.from) / growing.for : 1; if (live.has(growing.t)) line(growing.t, share < 1 ? "#ffffff" : "", 0, Math.min(1, share)); if (share >= 1) growing = null }
+  while (glow.length && now - glow[0][1] > 450) glow.shift();
+  for (const [t, from] of glow.slice(-250)) { g.globalAlpha = Math.max(0, 1 - (now - from) / 450); line(t, "#ff4df2", 1.5 / s, 1) }
+  g.globalAlpha = 1;
+  if (heat) { const h = heatmap(); for (const [k, v] of h.m) { const [x, y] = k.split(",").map(Number); g.fillStyle = `rgba(255,${Math.round(210 - 190 * v / h.top)},40,${.15 + .7 * Math.sqrt(v / h.top)})`; g.fillRect(x, y, 1, 1) } }
+  g.strokeStyle = "#ffd166"; g.lineWidth = 1.5 / s; g.beginPath(); for (const e of D.edge) { g.moveTo(e[0], e[1]); g.lineTo(e[2], e[3]) } g.stroke();
+  $("down").textContent = live.size; $("ripped").textContent = ripped; $("stage").textContent = stage; $("bar").value = at;
+  $("end").textContent = at === N ? `Finished: ${D.connections - D.missing} of ${D.connections} connections made` : "";
+}
+function frame(now) {
+  if (playing && at < N) {
+    due += Math.min(100, now - last) / 1000 * rate * speed;
+    while (due >= 1 && at < N) { if (E[at][0] < 2) due--; apply(E[at++], now); dirty = true }
+    if (at === N) setPlay(false);
+  }
+  last = now;
+  if (dirty || growing || glow.length) { dirty = false; draw(now); if (glow.length || growing) dirty = true }
+  requestAnimationFrame(frame);
+}
+function setPlay(v) { playing = v; $("play").textContent = v ? "Pause" : at === N ? "Play again" : "Play" }
+$("title").textContent = document.title = "Routing replay: " + D.title;
+$("bar").max = N; $("bar").oninput = e => { seek(+e.target.value); setPlay(playing && at < N) };
+$("play").onclick = () => { if (!playing && at === N) seek(0); setPlay(!playing) };
+$("step").onclick = () => { setPlay(false); if (at < N) { do apply(E[at++], performance.now()); while (at < N && E[at - 1][0] > 1); dirty = true } };
+$("speed").onchange = e => speed = +e.target.value;
+$("heat").onclick = e => { heat = !heat; e.target.setAttribute("aria-pressed", heat); dirty = true };
+$("fit").onclick = fit;
+E.forEach((e, i) => { if (e[0] === 3) { const m = document.createElement("i"); m.style.left = 100 * i / N + "%"; m.title = D.stages[e[1]]; $("marks").append(m) } });
+D.layers.forEach((n, l) => { if (!used[l]) return; const b = document.createElement("button"), w = document.createElement("span"); w.className = "sw"; w.style.background = col[l]; b.append(w, n); b.setAttribute("aria-pressed", true);
+  b.onclick = () => { on[l] = !on[l]; b.setAttribute("aria-pressed", on[l]); dirty = true }; $("layers").append(b, " ") });
+const pts = new Map(); let gap = 0;
+function zoom(x, y, f) { const r = cv.getBoundingClientRect(); x -= r.left; y -= r.top; f = Math.min(Math.max(s * f, 1), 400) / s; ox = x - (x - ox) * f; oy = y - (y - oy) * f; s *= f; dirty = true }
+cv.onwheel = e => { e.preventDefault(); zoom(e.clientX, e.clientY, Math.exp(-e.deltaY / 500)) };
+cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); gap = 0 };
+cv.onpointermove = e => { const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; p[0] = e.clientX; p[1] = e.clientY;
+  if (pts.size === 2) { const [a, b] = [...pts.values()], q = Math.hypot(a[0] - b[0], a[1] - b[1]); if (gap) zoom((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, q / gap); gap = q } else { ox += dx; oy += dy; dirty = true } };
+cv.onpointerup = cv.onpointercancel = e => { pts.delete(e.pointerId); gap = 0 };
+addEventListener("keydown", e => { if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); $("play").click() } });
+new ResizeObserver(size).observe($("view")); size(); if (location.hash === "#end") { seek(N); setPlay(false) } requestAnimationFrame(t => { last = t; frame(t) });
+</script></body></html>

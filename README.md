@@ -26,6 +26,7 @@ place, route the critical nets by hand, then run this for the rest.
 | `-pour-cost MM` | How much detour is worth it to stay out of another net's small pour on a signal layer (default 5, 0 = none) |
 | `-pad-gap MM` | Least gap between a via's hole and any surface pad, so solder cannot run down the hole. Default 0: the hole only stays out of small pads |
 | `-max-length PATTERN=MM` | Most track each net matching the pattern may have, such as `'RAM_D*=20'` (repeatable) |
+| `-replay FILE` | Save the run so you can watch it: an `.html` page with every trace going down and being ripped up, or a `.json` file with the same data. Routing is not affected |
 | `-pitch MM` | Lattice spacing (default 0.1) |
 
 ### Length limits
