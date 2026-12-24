@@ -31,24 +31,26 @@ func classClear(b *Board, net int) float64 {
 // outlineMap marks each cell with net+1 of the zone it is well inside of: far
 // enough in for the thinnest legal strip to be centred there.
 func (g *grid) outlineMap(b *Board, l int, zs []*Zone) []int32 {
+	cov := g.outlineMapOnly(b, zs)
+	g.carveFixed(b, l, cov)
+	return cov
+}
+
+// outlineMapOnly weighs the zones against each other and nothing else.
+func (g *grid) outlineMapOnly(b *Board, zs []*Zone) []int32 {
 	cov := make([]int32, g.cells)
 	for _, z := range zs {
-		s := Shape{Pts: z.Poly}
 		own, half := int32(z.Net+1), z.MinWidth/2
-		g.over(s.bounds(), z.Clear+half+0.5, func(c int, p Pt) {
-			in := insidePoly(p, z.Poly)
-			for _, h := range z.Holes {
-				in = in && !insidePoly(p, h)
-			}
-			if !in && cov[c] == 0 {
+		reach := z.Clear // farther than this from an edge, the exact distance does not matter
+		for _, c := range b.Classes {
+			reach = math.Max(reach, c.Clear)
+		}
+		reach = math.Max(reach, b.Rules.MinClear) + half + g.pitch
+		g.newRegion(append([][]Pt{z.Poly}, z.Holes...), z.Clear+half+0.5).each(reach, func(c int, p Pt, in bool, edges [][2]Pt) {
+			if !in && (cov[c] == 0 || len(edges) == 0) {
 				return
 			}
-			d := math.Inf(1) // to the nearest edge, outer or cut-out
-			for _, poly := range append([][]Pt{z.Poly}, z.Holes...) {
-				for i, j := 0, len(poly)-1; i < len(poly); j, i = i, i+1 {
-					d = math.Min(d, segDist(p, poly[i], poly[j]))
-				}
-			}
+			d := edgeDist(p, edges) // to the nearest edge, outer or cut-out
 			switch {
 			case in && d >= half:
 				cov[c] = own
@@ -60,6 +62,12 @@ func (g *grid) outlineMap(b *Board, l int, zs []*Zone) []int32 {
 			}
 		})
 	}
+	return cov
+}
+
+// carveFixed takes away what keep-outs, the board's edge, holes and fixed copper
+// do not leave.
+func (g *grid) carveFixed(b *Board, l int, cov []int32) {
 	for i := range b.Keepouts {
 		if k := &b.Keepouts[i]; k.Pour && k.Layers>>l&1 == 1 {
 			g.carve(b, l, cov, &Shape{Pts: k.Poly}, -1, 0, true)
@@ -88,7 +96,6 @@ func (g *grid) outlineMap(b *Board, l int, zs []*Zone) []int32 {
 		}
 		g.carve(b, l, cov, &c.Shape, net, math.Max(c.Clear, classClear(b, c.Net)), false)
 	}
-	return cov
 }
 
 func joins(b *Board, zs []*Zone, it *Item) bool {
