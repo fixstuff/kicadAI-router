@@ -59,6 +59,10 @@ type grid struct {
 	planes []bool    // per net: has a plane layer
 	// outline is the pour round fixed copper before islands are dropped.
 	outline [][]int32
+
+	patches  []patch
+	patch    [][]int32 // per layer that has any: number of the patch covering the cell, from 1
+	pourCost float32   // price of entering another net's patch, in nodes
 }
 
 // dirs 0..3 and their opposites 4..7.
@@ -135,6 +139,7 @@ func newGrid(b *Board, pitch float64, nets []bool, planeCover float64, planes []
 	g := newRaster(b, pitch)
 	bb := g.board
 	g.findPlanes(b, bb, planeCover, planes, planeTracks)
+	g.findPatches(b)
 	g.makeProbes(b, nets)
 	g.tcols, g.trows = (g.cols+tileSize-1)/tileSize, (g.rows+tileSize-1)/tileSize
 	outside := g.outside(b)
@@ -227,7 +232,7 @@ func (g *grid) findPlanes(b *Board, bb box, need float64, named []string, planeT
 		if len(zs) == 0 {
 			continue
 		}
-		outline := g.outlineMap(b, l)
+		outline := g.outlineMap(b, l, zonesOn(b, l))
 		cov := make([]int32, g.cells)
 		for _, z := range zs {
 			g.over((&Shape{Pts: z.Poly}).bounds(), 0, func(c int, p Pt) {

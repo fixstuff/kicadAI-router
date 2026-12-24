@@ -116,6 +116,7 @@ type searchArgs struct {
 	limit     *cellBox // stay inside; nil = anywhere
 	hard      bool     // others' copper is a wall, not a price
 	viaCost   float32
+	wall      *wall   // patches this net has to go round
 	wrongWay  float32 // extra cost factor for running against a layer's grain
 	maxExpand int
 }
@@ -173,6 +174,7 @@ func (s *searcher) find(a *searchArgs) []int32 {
 		}
 		return 0
 	}
+	pour := g.pourCost > 0 && g.patch != nil
 	var step [8]int32
 	for d := range step {
 		step[d] = int32(dirY[d])*cols + int32(dirX[d])
@@ -220,7 +222,7 @@ func (s *searcher) find(a *searchArgs) []int32 {
 					continue
 				}
 				ft := fit(nx)
-				if ft == 0 {
+				if ft == 0 || a.wall != nil && a.wall.blocks(cells, cur, nx) {
 					continue
 				}
 				pr := trk
@@ -255,6 +257,9 @@ func (s *searcher) find(a *searchArgs) []int32 {
 				if a.wrongWay != 0 && (d&3 == 0) != (layer&1 == 0) && d&1 == 0 {
 					c *= 1 + a.wrongWay
 				}
+				if pour && g.patch[layer] != nil {
+					c += g.trespass(a.net, cur, nx)
+				}
 				s.relax(nx, base+c+bend, uint8(d), ep, h)
 			}
 		}
@@ -266,7 +271,7 @@ func (s *searcher) find(a *searchArgs) []int32 {
 		if v := via.fixed[cell]; v != 0 && v != own {
 			continue
 		}
-		if s.ban[cell] == s.banEpoch {
+		if s.ban[cell] == s.banEpoch || a.wall != nil && a.wall.via[cell] {
 			continue
 		}
 		if s.drilledNear(cur, a.apart) {
@@ -288,7 +293,11 @@ func (s *searcher) find(a *searchArgs) []int32 {
 			if s.st[nx].seen == ep|1 {
 				continue
 			}
-			s.relax(nx, base+c, uint8(fromVia+layer), ep, h)
+			d := c
+			if pour {
+				d += g.trespass(a.net, cur, nx)
+			}
+			s.relax(nx, base+d, uint8(fromVia+layer), ep, h)
 		}
 	}
 	return nil

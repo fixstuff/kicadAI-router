@@ -40,6 +40,7 @@ func main() {
 	hinc := flag.Float64("hist", 0, "history added per fight (default 0.5)")
 	hrad := flag.Float64("hist-radius", 0, "how far that reaches in mm (default 0.2)")
 	ptracks := flag.Float64("plane-tracks", 0, "allow tracks on plane layers at this extra cost factor (default: never)")
+	pourCost := flag.Float64("pour-cost", 5, "how much detour in mm is worth it to stay out of another net's small pour on a signal layer; 0 = none")
 	width := flag.Float64("width", 0, "override the default class's track width")
 	clear := flag.Float64("clear", 0, "override the default class's clearance")
 	viaSize := flag.String("via", "", "override every class's via, as diameter/drill")
@@ -103,7 +104,7 @@ func main() {
 	}
 	start := time.Now()
 	res, err := ar.Route(f.Board, ar.Options{Pitch: *pitch, ViaCost: *viaCost, MaxIter: *iters,
-		Polish: *polish, WrongWay: *wrong, PlaneTracks: *ptracks, Limit: *limit, Heur: *heur, Cap: *pcap, HistInc: *hinc, HistRad: *hrad, Grow: *grow, Workers: *workers, Planes: planes, Nets: nets, Log: logf})
+		Polish: *polish, WrongWay: *wrong, PlaneTracks: *ptracks, PourCost: *pourCost, Limit: *limit, Heur: *heur, Cap: *pcap, HistInc: *hinc, HistRad: *hrad, Grow: *grow, Workers: *workers, Planes: planes, Nets: nets, Log: logf})
 	check(err)
 	secs := time.Since(start).Seconds()
 	for i, w := range res.Faults {
@@ -112,6 +113,10 @@ func main() {
 			break
 		}
 		fmt.Fprintln(os.Stderr, "RULE BREACH:", w)
+	}
+	for _, c := range res.Cut {
+		fmt.Fprintf(os.Stderr, "warning: the %s pour on %s is cut into %d pieces near %.1f,%.1f by %s\n",
+			c.Net, c.Layer, c.Pieces, c.X, c.Y, strings.Join(c.By, ", "))
 	}
 	if !*dry {
 		check(f.Write(*out, opt, res.Tracks, res.Vias))
@@ -125,7 +130,7 @@ func main() {
 	if *asJSON {
 		json.NewEncoder(os.Stdout).Encode(map[string]any{"seconds": secs, "connections": res.Connections,
 			"missing": res.Missing, "faults": len(res.Faults), "vias": len(res.Vias), "length": res.Length, "iterations": res.Iterations,
-			"expanded": res.Expanded, "planes": res.Planes})
+			"expanded": res.Expanded, "planes": res.Planes, "cut_pours": append([]ar.CutPour{}, res.Cut...)})
 		return
 	}
 	fmt.Printf("%d of %d connections routed, %d vias, %.0f mm, %.1f s\n",

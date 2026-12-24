@@ -329,6 +329,69 @@ func randomBoard(t *testing.T, seed int64) *Result {
 	return res
 }
 
+// A supply pour across the straight way from one signal pad to the other,
+// reaching from y0 to y1 on a board 20 mm high. Route only the signal: the
+// supply has its pour.
+func pourInTheWay(y0, y1 float64, layers ...string) (b *Board, patch Shape) {
+	b = newBoard(30, 20, layers...)
+	pwr, sig := b.net("PWR", 0), b.net("SIG", 0)
+	b.pad(pwr, 15, 4, 1, 1, 1)
+	b.pad(pwr, 15, 16, 1, 1, 1)
+	b.pad(sig, 3, 10, 0.6, 0.6, 1)
+	b.pad(sig, 27, 10, 0.6, 0.6, 1)
+	b.Zones = []Zone{{Net: pwr, Layers: 1, Poly: poly(13, y0, 17, y1), Priority: 1, MinWidth: 0.2}}
+	return b, Shape{Pts: poly(13.2, y0+0.2, 16.8, y1-0.2)} // nibbling at the rim is no harm
+}
+
+func crossing(r *Result, net int, s Shape) (n int) {
+	for _, k := range r.Tracks {
+		if k.Net == net && k.Layer == 0 && s.distSeg(k.A, k.B) <= 0 {
+			n++
+		}
+	}
+	return
+}
+
+var only = []bool{false, true}
+
+func TestPourWithAWayRoundIsNotCut(t *testing.T) {
+	for _, layers := range [][]string{{"F.Cu"}, {"F.Cu", "B.Cu"}} {
+		b, patch := pourInTheWay(2, 18, layers...)
+		if r := route(t, b, Options{Nets: only}); crossing(r, 1, patch) == 0 || len(r.Cut) != 1 || !reflect.DeepEqual(r.Cut[0].By, []string{"SIG"}) {
+			t.Fatalf("%v: with pours free to cut, cut %+v: not the board this is about", layers, r.Cut)
+		}
+		b, patch = pourInTheWay(2, 18, layers...)
+		if r := route(t, b, Options{Nets: only, PourCost: 5}); crossing(r, 1, patch) != 0 || len(r.Cut) != 0 {
+			t.Errorf("%v: the pour is crossed; cut %+v", layers, r.Cut)
+		}
+	}
+}
+
+// The price is too low to matter here, so it takes the repair afterwards.
+func TestCutPourIsPutRight(t *testing.T) {
+	b, patch := pourInTheWay(2, 18, "F.Cu")
+	if r := route(t, b, Options{Nets: only, PourCost: 1e-3}); crossing(r, 1, patch) != 0 || len(r.Cut) != 0 {
+		t.Errorf("the pour is crossed; cut %+v", r.Cut)
+	}
+}
+
+func TestPourWithNoWayRoundIsReported(t *testing.T) {
+	b, _ := pourInTheWay(0, 20, "F.Cu")
+	r := route(t, b, Options{Nets: only, PourCost: 5}) // the signal still has to arrive
+	if len(r.Cut) != 1 || r.Cut[0].Net != "PWR" || r.Cut[0].Layer != "F.Cu" || r.Cut[0].Pieces != 2 || !reflect.DeepEqual(r.Cut[0].By, []string{"SIG"}) {
+		t.Errorf("cut %+v", r.Cut)
+	}
+}
+
+// Ground flooded over the whole board is there to fill what the tracks leave.
+func TestBoardWidePourIsFreeToCut(t *testing.T) {
+	b, _ := pourInTheWay(0, 20, "F.Cu")
+	b.Zones[0].Poly = poly(0, 0, 30, 20)
+	if r := route(t, b, Options{Nets: only, PourCost: 5}); len(r.Cut) != 0 || r.Length > 25 {
+		t.Errorf("%.1f mm, cut %+v", r.Length, r.Cut)
+	}
+}
+
 func poly(x0, y0, x1, y1 float64) []Pt { return []Pt{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}} }
 
 // What counts as plane is worked out from the board alone here, since Check uses
@@ -343,7 +406,7 @@ func TestPourLeavesOutWhatKiCadWould(t *testing.T) {
 		b.Copper = append(b.Copper, Copper{Shape: Shape{Pts: k[:], R: 0.1}, Layers: 2, Net: sig, Item: -1})
 	}
 	g := newRaster(b, 0.1)
-	m := g.poured(b, [][]int32{nil, g.outlineMap(b, 1), nil}, nil, nil)[1]
+	m := g.poured(b, [][]int32{nil, g.outlineMap(b, 1, zonesOn(b, 1)), nil}, nil, nil)[1]
 	for _, c := range []struct {
 		what string
 		at   Pt
