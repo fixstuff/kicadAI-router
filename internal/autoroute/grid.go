@@ -361,8 +361,8 @@ func (g *grid) addCopper(b *Board, p *probe, c *Copper) {
 	// (thermal, connector shells) are exempt.
 	if via && c.Item >= 0 && b.Items[c.Item].Pad && c.Layers != uint32(1<<g.layers-1) {
 		bb := c.Shape.bounds()
-		if math.Min(bb.x1-bb.x0, bb.y1-bb.y0) < 4*p.half {
-			g.put(p, &c.Shape, c.Layers, -1, p.drill/2)
+		if math.Min(bb.x1-bb.x0, bb.y1-bb.y0) < 4*p.half || b.Rules.PadGap > 0 && (bb.x1-bb.x0)*(bb.y1-bb.y0) < 5 {
+			g.put(p, &c.Shape, c.Layers, -1, p.drill/2+b.Rules.PadGap)
 		}
 	}
 }

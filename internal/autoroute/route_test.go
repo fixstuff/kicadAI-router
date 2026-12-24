@@ -497,3 +497,27 @@ func TestPlaneCutByRoutingIsRejoined(t *testing.T) {
 		t.Errorf("only %.1f mm of ground track", joined)
 	}
 }
+
+// With a pad gap, no hole may come near a surface pad, its own net's included.
+func TestPadGapKeepsHolesOffPads(t *testing.T) {
+	nearest := func(gap float64) float64 {
+		b := crossbar(8)
+		b.Rules.PadGap = gap
+		r, d := route(t, b, Options{}), math.Inf(1)
+		if len(r.Vias) == 0 {
+			t.Fatal("no vias to judge")
+		}
+		for _, v := range r.Vias {
+			for i := range b.Copper {
+				d = math.Min(d, b.Copper[i].Shape.dist(v.At)-v.Drill/2)
+			}
+		}
+		return d
+	}
+	if d := nearest(0.35); d < 0.35-1e-6 {
+		t.Errorf("a hole is %.3f mm from a pad, want 0.35", d)
+	}
+	if d := nearest(0); d >= 0.35 {
+		t.Errorf("without the rule the nearest hole is %.3f mm away, so this board proves nothing", d)
+	}
+}
