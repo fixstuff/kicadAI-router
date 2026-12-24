@@ -20,7 +20,8 @@ type File struct {
 	Src      []byte
 	Board    *ar.Board
 	Warnings []string
-	Unfilled bool // Write dropped stale zone fills: the board needs a refill
+	Limits   []Limit // maximum lengths from the .kicad_dru
+	Unfilled bool    // Write dropped stale zone fills: the board needs a refill
 
 	root     *node
 	netNum   map[string]string // net name -> number, for files that number nets
@@ -253,9 +254,7 @@ func (f *File) loadRules() error {
 	} else if err := json.Unmarshal(raw, pro); err != nil {
 		return fmt.Errorf("%s.kicad_pro: %w", name, err)
 	}
-	if _, err := os.Stat(name + ".kicad_dru"); err == nil {
-		f.Warnings = append(f.Warnings, "custom rules (.kicad_dru) are not read by the router; DRC still judges them")
-	}
+	f.loadLimits(name + ".kicad_dru")
 	r := pro.Board.DesignSettings.Rules
 	f.Board.Rules = ar.Rules{
 		MinClear:   fnum(r, "min_clearance", 0),

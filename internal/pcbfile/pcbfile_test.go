@@ -81,6 +81,63 @@ func TestNetClasses(t *testing.T) {
 	}
 }
 
+func TestLengthLimits(t *testing.T) {
+	pro := `{"net_settings":{"classes":[{"name":"Default"},{"name":"Fast","track_width":0.4}],"netclass_patterns":[{"netclass":"Fast","pattern":"/a/*"}]}}`
+	for _, c := range []struct {
+		dru, cli string
+		sig, gnd float64
+		note     string // what a warning has to say
+	}{
+		{"", "", 0, 0, ""},
+		{"", "/a/*=20", 20, 0, ""},
+		{`(rule "r" (constraint length (max 12.5mm)) (condition "A.NetName == '/A/sig'"))`, "", 12.5, 0, ""},
+		{`(rule r (condition "A.NetClass == 'Fa*'") (constraint length (min 1mm) (max 1in)))`, "", 25.4, 0, "not the minimum"},
+		{`(rule r (condition "A.hasNetclass('Fast')") (constraint length (max 500mil)))`, "", 12.7, 0, ""},
+		{"(rule all (constraint length (max 30mm)))\n# (rule x (constraint length (max 1mm)))\n(rule r (condition \"A.NetName == 'GND'\") (constraint length (max 9mm)))", "", 30, 9, ""},
+		{`(rule r (constraint length (max 30mm)))`, "G?D=7", 30, 7, ""},
+		{`(rule r (condition "A.NetName == 'GND' && A.Layer == 'F.Cu'") (constraint length (max 9mm)))`, "", 0, 0, "condition not understood"},
+		{`(rule r (layer inner) (constraint length (max 9mm)))`, "", 0, 0, "by layer"},
+		{`(rule r (constraint length (min 9mm)))`, "", 0, 0, "no maximum"},
+		{`(rule r (constraint clearance (min 1mm)))`, "", 0, 0, "other than length"},
+		{`(rule r (constraint length`, "", 0, 0, "no custom rules read"},
+		{"", "nosuch=3", 0, 0, "no net fits"},
+	} {
+		p := filepath.Join(t.TempDir(), "b.kicad_pcb")
+		os.WriteFile(p, []byte(strings.Replace(head, "PLACE", "(at 10 10)", 1)), 0o644)
+		os.WriteFile(strings.TrimSuffix(p, "pcb")+"pro", []byte(pro), 0o644)
+		if c.dru != "" {
+			os.WriteFile(strings.TrimSuffix(p, "pcb")+"dru", []byte("(version 1)\n"+c.dru), 0o644)
+		}
+		f, err := Load(p, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var extra []Limit
+		if c.cli != "" {
+			l, err := ParseLimit(c.cli)
+			if err != nil {
+				t.Fatal(err)
+			}
+			extra = append(extra, l)
+		}
+		got := map[string]float64{}
+		for i, v := range f.MaxLengths(extra) {
+			got[f.Board.Nets[i].Name] = v
+		}
+		if math.Abs(got["/a/SIG"]-c.sig) > 1e-9 || math.Abs(got["GND"]-c.gnd) > 1e-9 {
+			t.Errorf("%s %s: %v", c.dru, c.cli, got)
+		}
+		if w := strings.Join(f.Warnings, "; "); !strings.Contains(w, c.note) || c.note == "" && w != "" {
+			t.Errorf("%s: warnings %q, want %q", c.dru, w, c.note)
+		}
+	}
+	for _, s := range []string{"", "x", "x=", "=3", "x=-3", "x=0", "x=3furlongs"} {
+		if _, err := ParseLimit(s); err == nil {
+			t.Errorf("%q was taken for a limit", s)
+		}
+	}
+}
+
 func TestWriteTouchesOnlyWhatItShould(t *testing.T) {
 	opt := Options{Rip: []string{"/a/*"}}
 	f := load(t, `(at 10 10)`, "", opt)

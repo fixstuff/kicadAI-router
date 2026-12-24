@@ -312,8 +312,8 @@ func (g *grid) pieces(m []int32, t *patch) int {
 }
 
 // spare tries to undo each cut: the nets that make it are routed again with the
-// patch as a wall, moving others if they must. If that costs a connection, or
-// does not help, everything goes back to how it was.
+// patch as a wall, moving others if they must. If that costs a connection, takes
+// nets further over their length limit, or does not help, everything goes back to how it was.
 func (e *engine) spare() {
 	look := func() []cut {
 		var now Result
@@ -346,6 +346,7 @@ func (e *engine) spare() {
 		}
 		was := make([]before, len(e.nets))
 		missing := 0
+		_, long := e.excess()
 		evict := map[*path]bool{}
 		for k, n := range e.nets {
 			was[k] = before{append([]*path(nil), n.paths...), n.missed, n.wall}
@@ -370,7 +371,8 @@ func (e *engine) spare() {
 		for _, n := range e.nets {
 			left += e.open(n)
 		}
-		if left <= missing && weigh(now) < weigh(cs) {
+		_, longer := e.excess()
+		if left <= missing && longer <= long+1e-3 && weigh(now) < weigh(cs) {
 			e.o.Log("the %s pour on %s is whole again", e.b.Nets[t.net].Name, e.b.Layers[t.layer])
 			cs, i = now, -1
 			continue
