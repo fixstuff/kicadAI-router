@@ -45,6 +45,7 @@ func main() {
 	width := flag.Float64("width", 0, "override the default class's track width")
 	clear := flag.Float64("clear", 0, "override the default class's clearance")
 	viaSize := flag.String("via", "", "override every class's via, as diameter/drill")
+	padGap := flag.Float64("pad-gap", 0, "least gap in mm between a via's hole and any surface pad, so solder cannot run down the hole; pads of 5 mm² and more are exempt")
 	limit := flag.Duration("limit", 0, "stop improving after this long, such as 90s; the result is still legal")
 	workers := flag.Int("j", 0, "nets routed at once (default: one per CPU)")
 	stripOnly := flag.Bool("strip", false, "only remove the -rip nets' copper")
@@ -89,6 +90,7 @@ func main() {
 	if *clear > 0 {
 		f.Board.Classes[0].Clear = *clear
 	}
+	f.Board.Rules.PadGap = *padGap
 	if *viaSize != "" {
 		var d, h float64
 		if _, err := fmt.Sscanf(*viaSize, "%f/%f", &d, &h); err != nil {

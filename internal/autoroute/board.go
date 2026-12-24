@@ -83,6 +83,7 @@ type Rules struct {
 	EdgeClear  float64
 	HoleClear  float64
 	HoleToHole float64
+	PadGap     float64 // least gap between a via's hole and a surface pad, any net
 }
 
 type Seg struct{ A, B Pt }
