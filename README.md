@@ -67,7 +67,10 @@ loader missed. KiCad's DRC is the judge:
 `routebench.py` strips real boards, reroutes them, and compares KiCad's DRC
 result with the designer's own layout.
 
-## Where it came from
+## License
 
-Written in the `kicadAI-gateway` repository (commit 5ee49dd) and moved here. That
-repository still has the older router its REST service uses.
+GPL-3.0-or-later. See [LICENSE](LICENSE).
+
+It works beside any KiCad; [kiCadAI](https://github.com/fixstuff/kiCadAI) is a KiCad
+fork that AI assistants can drive. This project is not affiliated with or
+endorsed by the KiCad project.
