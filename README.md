@@ -23,6 +23,7 @@ place, route the critical nets by hand, then run this for the rest.
 | `-limit 90s` | Stop improving after this long; the result is still legal |
 | `-width`, `-clear`, `-via D/H` | Override the default class (`-via`: every class) |
 | `-via-cost MM` | How much detour a via is worth (default 2) |
+| `-fewer-vias MM` | Once everything is connected, reroute to lose signal vias, each worth this many mm of track. A connection is never given up for it. Vias down to a plane are left alone. Default 0: no such pass |
 | `-pour-cost MM` | How much detour is worth it to stay out of another net's small pour on a signal layer (default 5, 0 = none) |
 | `-pad-gap MM` | Least gap between a via's hole and any surface pad, so solder cannot run down the hole. Default 0: the hole only stays out of small pads |
 | `-max-length PATTERN=MM` | Most track each net matching the pattern may have, such as `'RAM_D*=20'` (repeatable) |

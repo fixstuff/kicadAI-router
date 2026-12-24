@@ -31,6 +31,7 @@ type Options struct {
 	Workers     int           // nets routed at once (one per CPU)
 	Nets        []bool        // which nets to route; nil = all
 	Log         func(format string, a ...any)
+	FewerVias   float64    // once legal, what a signal via is worth in mm of track when tidying up; 0 = no such pass
 	Record      *Recording // if set, filled with every trace laid and ripped up
 }
 
@@ -103,7 +104,8 @@ type engine struct {
 	stop time.Time
 	pre  []escape // off-grid ways out of pads, laid before routing starts
 
-	rec *recorder
+	rec     *recorder
+	squeeze float64 // price of a signal via while they are being weeded out; 0 = the ordinary one
 
 	discMu sync.RWMutex
 	discs  map[int64]*[5][]int32 // radius (nm) -> node offsets: 4 step directions, point
@@ -212,6 +214,7 @@ func Route(b *Board, o Options) (*Result, error) {
 		e.stage("polishing")
 		e.polish()
 	}
+	e.fewerVias()
 	o.Log("polished, %d nodes searched", e.expanded())
 	e.spare() // polishing may have slipped a track past a neck
 	e.stage("finishing")
@@ -916,7 +919,7 @@ func (e *engine) connect(s *searcher, n *netState, pfac float32, hard bool, limi
 	ease := n.ease()
 	args := searchArgs{net: n.id, heur: float32(e.o.Heur), probes: pr, pfac: pfac * ease, ease: ease, hard: hard, limit: limit, wall: n.wall,
 		apart:   (e.b.Rules.HoleToHole + pr[2].drill) / g.pitch,
-		viaCost: float32(e.o.ViaCost/g.pitch) * ease, wrongWay: float32(e.o.WrongWay)}
+		viaCost: float32(e.viaCost(n)/g.pitch) * ease, wrongWay: float32(e.o.WrongWay)}
 	if n.push > 0 {
 		args.heur = 1 // the shortest way, not one found fast
 	}
@@ -1397,7 +1400,7 @@ func (e *engine) price(n *netState, ps []*path) float64 {
 				c += float64(e.g.trespass(n.id, a, b)) * e.g.pitch
 			}
 			if a/cells != b/cells {
-				c += e.o.ViaCost * float64(n.ease())
+				c += e.viaCost(n) * float64(n.ease())
 				last = -1
 				continue
 			}
