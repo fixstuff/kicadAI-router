@@ -176,7 +176,7 @@ func openNets(b *Board, r *Result) []string {
 	for l, name := range b.Layers {
 		for _, p := range r.Planes {
 			if p == name {
-				outlines[l] = g.outlineMap(b, l)
+				outlines[l] = g.outlineMap(b, l, zonesOn(b, l))
 			}
 		}
 	}

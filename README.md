@@ -23,6 +23,7 @@ place, route the critical nets by hand, then run this for the rest.
 | `-limit 90s` | Stop improving after this long; the result is still legal |
 | `-width`, `-clear`, `-via D/H` | Override the default class (`-via`: every class) |
 | `-via-cost MM` | How much detour a via is worth (default 2) |
+| `-pour-cost MM` | How much detour is worth it to stay out of another net's small pour on a signal layer (default 5, 0 = none) |
 | `-pitch MM` | Lattice spacing (default 0.1) |
 
 ## How it works
@@ -42,6 +43,14 @@ place, route the critical nets by hand, then run this for the rest.
 - **Planes are judged as poured**, not as drawn: clearances, keepouts, pads the
   zone does not join, thin strips and islands are worked out, and whatever the
   pour turns out not to reach is joined by track.
+- **Small pours on signal layers are gone round.** A pour counts as small when its
+  net's pours on that layer add up to less than a quarter of the board; a bigger
+  one, such as a ground flood, is there to fill what the tracks leave. Entering a
+  small one costs a detour of `-pour-cost`. If one still ends up in more pieces
+  than before (counting pieces with a pad or an existing via of its net), the nets
+  that cut it are routed again with the pour as a wall. If that fails, or would
+  cost a connection, the cut stays and is reported as a warning and under
+  `cut_pours` in the `-json` summary; the exit code does not change.
 - **`Check`** then proof-reads the result from geometry alone: clearances,
   drills, board edge, keepouts, and that each net really is connected. Anything it prints
   as `RULE BREACH` is a bug in the router.
@@ -52,8 +61,9 @@ The same input always gives the same routes unless `-limit` cuts it short.
 
 Differential pairs, length matching, blind vias, and `.kicad_dru` custom rules.
 Pours on signal layers are not counted as connections: their nets get tracks of
-the class width, and other tracks may cut the pour up. Route high-current nets
-by hand. Text and other drawings on copper are avoided as whole boxes.
+the class width. Small ones are kept in one piece where possible, but may still be
+narrowed, and nothing works out how much current is left to them; big ones may be
+cut up freely. Route high-current nets by hand. Text and other drawings on copper are avoided as whole boxes.
 
 ## Testing a change
 

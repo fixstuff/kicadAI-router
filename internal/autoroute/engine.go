@@ -25,6 +25,7 @@ type Options struct {
 	HistRad     float64       // how far around the fight that reaches, mm (0.2)
 	Heur        float64       // search greed: 1 = shortest paths, more = faster (1.2)
 	PlaneTracks float64       // let tracks onto plane layers at this extra cost factor; 0 = never
+	PourCost    float64       // detour worth making to stay out of another net's small pour, mm; 0 = none
 	Limit       time.Duration // stop improving after this long; the result is still legal
 	Workers     int           // nets routed at once (one per CPU)
 	Nets        []bool        // which nets to route; nil = all
@@ -48,7 +49,8 @@ type Result struct {
 	Length      float64
 	Planes      []string
 	Expanded    int
-	Faults      []string // rule breaches found by Check; always empty unless there is a bug
+	Cut         []CutPour // small pours the routing split
+	Faults      []string  // rule breaches found by Check; always empty unless there is a bug
 }
 
 // path is one routed connection.
@@ -83,6 +85,7 @@ type netState struct {
 	plane  bool
 	size   float64
 	missed int
+	wall   *wall
 }
 
 type engine struct {
@@ -150,6 +153,7 @@ func Route(b *Board, o Options) (*Result, error) {
 		return nil, fmt.Errorf("the board has no outline")
 	}
 	e := &engine{b: b, o: o, g: newGrid(b, o.Pitch, o.Nets, o.PlaneCover, o.Planes, o.PlaneTracks), discs: map[int64]*[5][]int32{}}
+	e.g.pourCost = float32(o.PourCost / o.Pitch)
 	if o.Limit > 0 {
 		e.stop = start.Add(o.Limit)
 	}
@@ -176,7 +180,7 @@ func Route(b *Board, o Options) (*Result, error) {
 	o.Log("grid %dx%dx%d at %.3f mm, %d nets, %d connections, planes %v",
 		e.g.cols, e.g.rows, e.g.layers, o.Pitch, len(e.nets), res.Connections, res.Planes)
 
-	res.Iterations = e.negotiate()
+	res.Iterations = e.negotiate(1, o.MaxIter, nil)
 	for _, n := range e.nets {
 		if n.missed > 0 {
 			o.Log("no way through for %s even with the board empty (%d of %d terminals have no usable node)",
@@ -192,12 +196,15 @@ func Route(b *Board, o Options) (*Result, error) {
 	}
 	e.legalise()
 	o.Log("legal")
+	e.spare()
 	for i := 0; i < o.Polish && !e.late(0); i++ {
 		e.polish()
 	}
 	o.Log("polished, %d nodes searched", e.expanded())
+	e.spare() // polishing may have slipped a track past a neck
 	e.mend()
 	e.emit(res)
+	e.cutPours(res)
 	res.Faults = Check(b, res)
 	res.Expanded = e.expanded()
 	return res, nil
@@ -889,7 +896,7 @@ func (e *engine) connect(s *searcher, n *netState, pfac float32, hard bool, limi
 			rest = append(rest, q)
 		}
 	}
-	args := searchArgs{net: n.id, heur: float32(e.o.Heur), probes: pr, pfac: pfac, hard: hard, limit: limit,
+	args := searchArgs{net: n.id, heur: float32(e.o.Heur), probes: pr, pfac: pfac, hard: hard, limit: limit, wall: n.wall,
 		apart:   (e.b.Rules.HoleToHole + pr[2].drill) / g.pitch,
 		viaCost: float32(e.o.ViaCost / g.pitch), wrongWay: float32(e.o.WrongWay)}
 
@@ -1184,14 +1191,20 @@ func (e *engine) boxOf(p *path) cellBox {
 
 // negotiate routes every net as if others' copper were merely expensive, then
 // keeps ripping up the connections that ended too close together, each round
-// dearer than the last, until nothing is in conflict.
-func (e *engine) negotiate() int {
+// dearer than the last, until nothing is in conflict. From round 2 on it starts
+// with the routes there are; evict lists connections told to move although
+// nothing is wrong with them.
+func (e *engine) negotiate(from, to int, evict map[*path]bool) int {
 	pfac := float32(0.5)
 	last := len(e.nets)
 	stuck := 0
 	limit := float32(e.o.Cap)
-	evict := map[*path]bool{} // connections told to move although nothing is wrong with them
-	for it := 1; it <= e.o.MaxIter; it++ {
+	if from > 1 {
+		pfac, last = limit, len(evict)
+	} else {
+		evict = map[*path]bool{}
+	}
+	for it := from; it <= to; it++ {
 		redone, missing := 0, 0
 		// While many nets are in dispute a few of them can move at once, unseen
 		// by each other; whatever they collide on is settled next round. The
@@ -1260,7 +1273,7 @@ func (e *engine) negotiate() int {
 		}
 		pfac = min(pfac*float32(e.o.Grow), limit)
 	}
-	return e.o.MaxIter
+	return to
 }
 
 // legalise removes whatever is still in conflict, worst first, and retries it
@@ -1338,7 +1351,7 @@ func (e *engine) polish() {
 			e.connect(s, n, 0, true, &lim)
 		}, func(n *netState) {
 			w := was[n]
-			if n.missed > w.missed || n.missed == w.missed && e.price(n.paths) >= e.price(w.paths) {
+			if n.missed > w.missed || n.missed == w.missed && e.price(n.id, n.paths) >= e.price(n.id, w.paths) {
 				n.paths, n.missed = w.paths, w.missed
 			}
 			e.lay(n)
@@ -1349,13 +1362,16 @@ func (e *engine) polish() {
 		}, 24, false)
 }
 
-func (e *engine) price(ps []*path) float64 {
+func (e *engine) price(net int, ps []*path) float64 {
 	c := 0.0
 	cells := int32(e.g.cells)
 	for _, p := range ps {
 		last := -1
 		for i := 1; i < len(p.nodes); i++ {
 			a, b := p.nodes[i-1], p.nodes[i]
+			if e.g.pourCost > 0 && e.g.patch != nil {
+				c += float64(e.g.trespass(net, a, b)) * e.g.pitch
+			}
 			if a/cells != b/cells {
 				c += e.o.ViaCost
 				last = -1
