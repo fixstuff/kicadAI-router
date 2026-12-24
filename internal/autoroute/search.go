@@ -110,6 +110,7 @@ type searchArgs struct {
 	boxes     []cellBox // where the goals are; empty = no guidance (planes)
 	plane     bool      // reaching the net's own plane counts as arriving
 	pfac      float32
+	ease      float32 // how much of the history counts; 1 = all of it
 	heur      float32
 	guided    bool
 	apart     float64  // how far apart this net's own drills must be, in nodes
@@ -247,7 +248,7 @@ func (s *searcher) find(a *searchArgs) []int32 {
 					}
 					c *= 1 + a.pfac*float32(min(o, 8))
 				}
-				c *= 1 + s.hist[nx]
+				c *= 1 + a.ease*s.hist[nx]
 				if pr != trk {
 					c *= 3
 				}
@@ -279,7 +280,7 @@ func (s *searcher) find(a *searchArgs) []int32 {
 			}
 			c *= 1 + a.pfac*float32(min(o, 8))
 		}
-		c *= 1 + s.hist[cur]
+		c *= 1 + a.ease*s.hist[cur]
 		for l := int32(0); l < int32(g.layers); l++ {
 			if l == layer || !g.signal[l] && !(a.plane && g.onPlane(l*cells+cell, own)) {
 				continue

@@ -25,6 +25,7 @@ type Options struct {
 	HistRad     float64       // how far around the fight that reaches, mm (0.2)
 	Heur        float64       // search greed: 1 = shortest paths, more = faster (1.2)
 	PlaneTracks float64       // let tracks onto plane layers at this extra cost factor; 0 = never
+	MaxLength   []float64     // per net, the most track it may have, mm; 0 = any; nil = none has a limit
 	Limit       time.Duration // stop improving after this long; the result is still legal
 	Workers     int           // nets routed at once (one per CPU)
 	Nets        []bool        // which nets to route; nil = all
@@ -48,7 +49,9 @@ type Result struct {
 	Length      float64
 	Planes      []string
 	Expanded    int
-	Faults      []string // rule breaches found by Check; always empty unless there is a bug
+	Lengths     []float64   // per net of the board, kept tracks included
+	Over        []NetLength // nets longer than allowed
+	Faults      []string    // rule breaches found by Check; always empty unless there is a bug
 }
 
 // path is one routed connection.
@@ -83,6 +86,7 @@ type netState struct {
 	plane  bool
 	size   float64
 	missed int
+	push   int // how hard it is being shortened
 }
 
 type engine struct {
@@ -176,7 +180,7 @@ func Route(b *Board, o Options) (*Result, error) {
 	o.Log("grid %dx%dx%d at %.3f mm, %d nets, %d connections, planes %v",
 		e.g.cols, e.g.rows, e.g.layers, o.Pitch, len(e.nets), res.Connections, res.Planes)
 
-	res.Iterations = e.negotiate()
+	res.Iterations = e.negotiate(1, o.MaxIter, nil)
 	for _, n := range e.nets {
 		if n.missed > 0 {
 			o.Log("no way through for %s even with the board empty (%d of %d terminals have no usable node)",
@@ -196,8 +200,10 @@ func Route(b *Board, o Options) (*Result, error) {
 		e.polish()
 	}
 	o.Log("polished, %d nodes searched", e.expanded())
+	e.shorten()
 	e.mend()
 	e.emit(res)
+	e.measure(res)
 	res.Faults = Check(b, res)
 	res.Expanded = e.expanded()
 	return res, nil
@@ -889,9 +895,13 @@ func (e *engine) connect(s *searcher, n *netState, pfac float32, hard bool, limi
 			rest = append(rest, q)
 		}
 	}
-	args := searchArgs{net: n.id, heur: float32(e.o.Heur), probes: pr, pfac: pfac, hard: hard, limit: limit,
+	ease := n.ease()
+	args := searchArgs{net: n.id, heur: float32(e.o.Heur), probes: pr, pfac: pfac * ease, ease: ease, hard: hard, limit: limit,
 		apart:   (e.b.Rules.HoleToHole + pr[2].drill) / g.pitch,
-		viaCost: float32(e.o.ViaCost / g.pitch), wrongWay: float32(e.o.WrongWay)}
+		viaCost: float32(e.o.ViaCost/g.pitch) * ease, wrongWay: float32(e.o.WrongWay)}
+	if n.push > 0 {
+		args.heur = 1 // the shortest way, not one found fast
+	}
 
 	record := func(nodes []int32, from, to *piece) *path {
 		p := &path{nodes: nodes}
@@ -1184,14 +1194,20 @@ func (e *engine) boxOf(p *path) cellBox {
 
 // negotiate routes every net as if others' copper were merely expensive, then
 // keeps ripping up the connections that ended too close together, each round
-// dearer than the last, until nothing is in conflict.
-func (e *engine) negotiate() int {
+// dearer than the last, until nothing is in conflict. From round 2 on it starts
+// with the routes there are; evict lists connections told to move although
+// nothing is wrong with them.
+func (e *engine) negotiate(from, to int, evict map[*path]bool) int {
 	pfac := float32(0.5)
 	last := len(e.nets)
 	stuck := 0
 	limit := float32(e.o.Cap)
-	evict := map[*path]bool{} // connections told to move although nothing is wrong with them
-	for it := 1; it <= e.o.MaxIter; it++ {
+	if from > 1 {
+		pfac, last = limit, len(evict)
+	} else {
+		evict = map[*path]bool{}
+	}
+	for it := from; it <= to; it++ {
 		redone, missing := 0, 0
 		// While many nets are in dispute a few of them can move at once, unseen
 		// by each other; whatever they collide on is settled next round. The
@@ -1260,7 +1276,7 @@ func (e *engine) negotiate() int {
 		}
 		pfac = min(pfac*float32(e.o.Grow), limit)
 	}
-	return e.o.MaxIter
+	return to
 }
 
 // legalise removes whatever is still in conflict, worst first, and retries it
@@ -1338,7 +1354,7 @@ func (e *engine) polish() {
 			e.connect(s, n, 0, true, &lim)
 		}, func(n *netState) {
 			w := was[n]
-			if n.missed > w.missed || n.missed == w.missed && e.price(n.paths) >= e.price(w.paths) {
+			if n.missed > w.missed || n.missed == w.missed && e.price(n, n.paths) >= e.price(n, w.paths) {
 				n.paths, n.missed = w.paths, w.missed
 			}
 			e.lay(n)
@@ -1349,7 +1365,7 @@ func (e *engine) polish() {
 		}, 24, false)
 }
 
-func (e *engine) price(ps []*path) float64 {
+func (e *engine) price(n *netState, ps []*path) float64 {
 	c := 0.0
 	cells := int32(e.g.cells)
 	for _, p := range ps {
@@ -1357,7 +1373,7 @@ func (e *engine) price(ps []*path) float64 {
 		for i := 1; i < len(p.nodes); i++ {
 			a, b := p.nodes[i-1], p.nodes[i]
 			if a/cells != b/cells {
-				c += e.o.ViaCost
+				c += e.o.ViaCost * float64(n.ease())
 				last = -1
 				continue
 			}

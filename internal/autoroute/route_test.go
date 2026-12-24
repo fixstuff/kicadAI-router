@@ -237,6 +237,54 @@ func TestCheckKnowsNetTies(t *testing.T) {
 	}
 }
 
+// Two nets and a gap in a wall that lets one of them through; the other has to
+// take the long way round the end of it.
+func gapForOne() *Board {
+	b := newBoard(20, 30, "F.Cu")
+	for i, name := range []string{"A", "B"} {
+		n := b.net(name, 0)
+		b.pad(n, 3, 14+2*float64(i), 0.6, 0.6, 1)
+		b.pad(n, 17, 14+2*float64(i), 0.6, 0.6, 1)
+	}
+	w := b.net("WALL", 0)
+	b.pad(w, 10, 8.325, 1, 12.65, 1)  // y 2 to 14.65
+	b.pad(w, 10, 21.675, 1, 12.65, 1) // y 15.35 to 28
+	return b
+}
+
+func TestLengthLimitDecidesWhoGoesTheShortWay(t *testing.T) {
+	only := []bool{true, true, false}
+	if r := route(t, gapForOne(), Options{Nets: only}); (r.Lengths[0] > 18) == (r.Lengths[1] > 18) || r.Over != nil {
+		t.Fatalf("lengths %v: not the board this is about", r.Lengths)
+	}
+	for n := 0; n < 2; n++ {
+		lim := make([]float64, 3)
+		lim[n] = 18
+		if r := route(t, gapForOne(), Options{Nets: only, MaxLength: lim}); len(r.Over) != 0 || r.Lengths[n] > 18 {
+			t.Errorf("net %d limited: lengths %v, over %v", n, r.Lengths, r.Over)
+		}
+	}
+}
+
+func TestUnreachableLengthLimitIsReported(t *testing.T) {
+	r := route(t, gapForOne(), Options{Nets: []bool{true, true, false}, MaxLength: []float64{10, 0, 0}})
+	if len(r.Over) != 1 || r.Over[0].Net != "A" || r.Over[0].Max != 10 || r.Over[0].Length < 14 {
+		t.Errorf("over %v", r.Over)
+	}
+}
+
+func TestLengthCountsKeptTracks(t *testing.T) {
+	b := newBoard(20, 10, "F.Cu", "B.Cu")
+	n := b.net("N", 0)
+	b.pad(n, 2, 5, 0.6, 0.6, 1)
+	b.pad(n, 18, 5, 0.6, 0.6, 1)
+	b.Items = append(b.Items, Item{Net: n, At: Pt{2, 5}, Ends: []Pt{{16, 5}}, Layers: 1})
+	b.Copper = append(b.Copper, Copper{Shape: Shape{Pts: []Pt{{2, 5}, {16, 5}}, R: 0.1}, Layers: 1, Net: n, Item: 2})
+	if r := route(t, b, Options{MaxLength: []float64{15}}); math.Abs(r.Lengths[0]-14-r.Length) > 1e-9 || len(r.Over) != 1 {
+		t.Errorf("length %v with %v new, over %v", r.Lengths, r.Length, r.Over)
+	}
+}
+
 func TestShapeDistance(t *testing.T) {
 	sq := Shape{Pts: []Pt{{0, 0}, {2, 0}, {2, 2}, {0, 2}}}
 	if d := sq.dist(Pt{3, 1}); math.Abs(d-1) > 1e-9 {

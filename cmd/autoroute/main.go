@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"runtime/pprof"
 	"sort"
@@ -26,7 +27,7 @@ func (l *list) String() string     { return strings.Join(*l, ",") }
 func (l *list) Set(s string) error { *l = append(*l, s); return nil }
 
 func main() {
-	var rip, skip, planes list
+	var rip, skip, planes, maxLen list
 	out := flag.String("o", "", "output board (required unless -n)")
 	dry := flag.Bool("n", false, "plan only, write nothing")
 	pitch := flag.Float64("pitch", 0, "lattice spacing in mm (default 0.1)")
@@ -52,6 +53,7 @@ func main() {
 	flag.Var(&rip, "rip", "rip up existing copper of nets matching this pattern (repeatable, * = all)")
 	flag.Var(&planes, "plane", "layer to treat as a plane (repeatable; default: decide from the pours)")
 	flag.Var(&skip, "skip", "leave nets matching this pattern alone (repeatable)")
+	flag.Var(&maxLen, "max-length", "most track a net may have, as PATTERN=MM, such as 'RAM_D*=20' (repeatable; the last that fits a net counts)")
 	flag.Parse()
 	if flag.NArg() != 1 || (*out == "" && !*dry) {
 		flag.Usage()
@@ -63,9 +65,16 @@ func main() {
 		check(pprof.StartCPUProfile(w))
 		defer pprof.StopCPUProfile()
 	}
+	var limits []pcbfile.Limit
+	for _, s := range maxLen {
+		l, err := pcbfile.ParseLimit(s)
+		check(err)
+		limits = append(limits, l)
+	}
 	opt := pcbfile.Options{Rip: rip, Keep: skip}
 	f, err := pcbfile.Load(flag.Arg(0), opt)
 	check(err)
+	maxLength := f.MaxLengths(limits)
 	for _, w := range f.Warnings {
 		fmt.Fprintln(os.Stderr, "warning:", w)
 	}
@@ -103,7 +112,7 @@ func main() {
 	}
 	start := time.Now()
 	res, err := ar.Route(f.Board, ar.Options{Pitch: *pitch, ViaCost: *viaCost, MaxIter: *iters,
-		Polish: *polish, WrongWay: *wrong, PlaneTracks: *ptracks, Limit: *limit, Heur: *heur, Cap: *pcap, HistInc: *hinc, HistRad: *hrad, Grow: *grow, Workers: *workers, Planes: planes, Nets: nets, Log: logf})
+		Polish: *polish, WrongWay: *wrong, PlaneTracks: *ptracks, MaxLength: maxLength, Limit: *limit, Heur: *heur, Cap: *pcap, HistInc: *hinc, HistRad: *hrad, Grow: *grow, Workers: *workers, Planes: planes, Nets: nets, Log: logf})
 	check(err)
 	secs := time.Since(start).Seconds()
 	for i, w := range res.Faults {
@@ -112,6 +121,9 @@ func main() {
 			break
 		}
 		fmt.Fprintln(os.Stderr, "RULE BREACH:", w)
+	}
+	for _, n := range res.Over {
+		fmt.Fprintf(os.Stderr, "warning: %s is %.2f mm long, over its limit of %g mm\n", n.Net, n.Length, n.Max)
 	}
 	if !*dry {
 		check(f.Write(*out, opt, res.Tracks, res.Vias))
@@ -123,9 +135,16 @@ func main() {
 		defer os.Exit(3)
 	}
 	if *asJSON {
+		long := map[string]float64{}
+		for i, l := range res.Lengths {
+			if l > 0 {
+				long[f.Board.Nets[i].Name] = math.Round(l*1e3) / 1e3
+			}
+		}
 		json.NewEncoder(os.Stdout).Encode(map[string]any{"seconds": secs, "connections": res.Connections,
 			"missing": res.Missing, "faults": len(res.Faults), "vias": len(res.Vias), "length": res.Length, "iterations": res.Iterations,
-			"expanded": res.Expanded, "planes": res.Planes})
+			"expanded": res.Expanded, "planes": res.Planes,
+			"net_lengths": long, "over_length": append([]ar.NetLength{}, res.Over...)})
 		return
 	}
 	fmt.Printf("%d of %d connections routed, %d vias, %.0f mm, %.1f s\n",
