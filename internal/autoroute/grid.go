@@ -235,8 +235,8 @@ func (g *grid) findPlanes(b *Board, bb box, need float64, named []string, planeT
 		outline := g.outlineMap(b, l, zonesOn(b, l))
 		cov := make([]int32, g.cells)
 		for _, z := range zs {
-			g.over((&Shape{Pts: z.Poly}).bounds(), 0, func(c int, p Pt) {
-				if cov[c] == 0 && insidePoly(p, z.Poly) {
+			g.newRegion([][]Pt{z.Poly}, 0).each(0, func(c int, _ Pt, in bool, _ [][2]Pt) {
+				if in {
 					cov[c] = 1
 				}
 			})
@@ -344,7 +344,7 @@ func (g *grid) fix(b *Board, p *probe, outside []bool) {
 	for i := range b.Keepouts {
 		k := &b.Keepouts[i]
 		if via && k.Vias || !via && k.Tracks {
-			put(&Shape{Pts: k.Poly}, k.Layers, -1, p.half)
+			g.putArea(p, k.Poly, k.Layers, -1, p.half)
 		}
 	}
 }
